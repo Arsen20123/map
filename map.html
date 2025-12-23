@@ -1,0 +1,825 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Интерактивная карта корпуса</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            touch-action: manipulation;
+        }
+        
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: #f5f5f5;
+            color: #333;
+            overflow-x: hidden;
+        }
+        
+        .container {
+            max-width: 1400px;
+            margin: 0 auto;
+            padding: 15px;
+        }
+        
+        header {
+            text-align: center;
+            margin-bottom: 20px;
+            padding: 10px;
+        }
+        
+        h1 {
+            color: #2c3e50;
+            margin-bottom: 10px;
+            font-size: 1.5rem;
+        }
+        
+        .app-container {
+            display: flex;
+            flex-direction: column;
+            background: white;
+            border-radius: 10px;
+            overflow: hidden;
+            box-shadow: 0 3px 10px rgba(0,0,0,0.1);
+            height: calc(100vh - 150px);
+        }
+        
+        /* Боковая панель - скрыта на мобильных */
+        .sidebar {
+            background: #2c3e50;
+            color: white;
+            padding: 15px;
+            overflow-y: auto;
+            max-height: 250px;
+            display: none; /* Скрыто на мобильных */
+        }
+        
+        .sidebar.active {
+            display: block;
+        }
+        
+        .search-box {
+            margin-bottom: 15px;
+        }
+        
+        .search-input {
+            width: 100%;
+            padding: 10px 12px;
+            border: none;
+            border-radius: 5px;
+            font-size: 16px;
+            margin-bottom: 10px;
+        }
+        
+        .rooms-list {
+            list-style: none;
+        }
+        
+        .room-item {
+            padding: 12px;
+            margin-bottom: 8px;
+            background: rgba(255,255,255,0.1);
+            border-radius: 5px;
+            cursor: pointer;
+            transition: all 0.3s;
+            font-size: 14px;
+        }
+        
+        .room-item:hover, .room-item:active {
+            background: rgba(255,255,255,0.2);
+        }
+        
+        .room-item.active {
+            background: #3498db;
+        }
+        
+        /* Область карты */
+        .map-area {
+            padding: 15px;
+            position: relative;
+            flex: 1;
+            overflow: auto;
+        }
+        
+        .floor-plan {
+            position: relative;
+            width: 100%;
+            min-height: 500px;
+            background: linear-gradient(135deg, #f8f9fa 0%, #e9ecef 100%);
+            border-radius: 5px;
+            overflow: auto;
+            border: 2px solid #ddd;
+            -webkit-overflow-scrolling: touch;
+        }
+        
+        /* Комнаты на плане - увеличены для мобильных */
+        .room {
+            position: absolute;
+            border: 2px solid #95a5a6;
+            background: rgba(255,255,255,0.95);
+            cursor: pointer;
+            transition: all 0.3s;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-weight: 500;
+            overflow: hidden;
+            min-width: 80px;
+            min-height: 60px;
+            touch-action: none;
+        }
+        
+        .room:active {
+            background: rgba(52, 152, 219, 0.2);
+            border-color: #3498db;
+            transform: scale(1.05);
+            z-index: 10;
+        }
+        
+        .room.active {
+            background: rgba(52, 152, 219, 0.3);
+            border-color: #2980b9;
+            box-shadow: 0 0 15px rgba(52, 152, 219, 0.5);
+            animation: pulse 2s infinite;
+            z-index: 10;
+        }
+        
+        @keyframes pulse {
+            0% { box-shadow: 0 0 0 0 rgba(52, 152, 219, 0.7); }
+            70% { box-shadow: 0 0 0 10px rgba(52, 152, 219, 0); }
+            100% { box-shadow: 0 0 0 0 rgba(52, 152, 219, 0); }
+        }
+        
+        .room-label {
+            text-align: center;
+            font-size: 12px;
+            padding: 3px;
+            word-break: break-word;
+        }
+        
+        /* Информационная панель - переделана для мобильных */
+        .info-panel {
+            position: fixed;
+            bottom: 0;
+            left: 0;
+            right: 0;
+            width: 100%;
+            background: white;
+            border-radius: 15px 15px 0 0;
+            padding: 20px;
+            box-shadow: 0 -5px 25px rgba(0,0,0,0.15);
+            display: none;
+            z-index: 100;
+            max-height: 70vh;
+            overflow-y: auto;
+        }
+        
+        .info-panel.active {
+            display: block;
+            animation: slideUp 0.3s ease;
+        }
+        
+        @keyframes slideUp {
+            from { transform: translateY(100%); }
+            to { transform: translateY(0); }
+        }
+        
+        .info-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 15px;
+            padding-bottom: 10px;
+            border-bottom: 1px solid #eee;
+        }
+        
+        .close-btn {
+            background: none;
+            border: none;
+            font-size: 28px;
+            cursor: pointer;
+            color: #7f8c8d;
+            padding: 0;
+            width: 40px;
+            height: 40px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+        
+        .room-photo {
+            width: 100%;
+            height: 150px;
+            background: #ecf0f1;
+            border-radius: 5px;
+            margin-bottom: 15px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: #7f8c8d;
+            font-size: 14px;
+        }
+        
+        .info-details h4 {
+            color: #2c3e50;
+            margin-bottom: 12px;
+            padding-bottom: 8px;
+            border-bottom: 1px solid #eee;
+        }
+        
+        .detail-row {
+            display: flex;
+            margin-bottom: 8px;
+            flex-wrap: wrap;
+        }
+        
+        .detail-label {
+            font-weight: 600;
+            min-width: 100px;
+            color: #34495e;
+            margin-bottom: 2px;
+        }
+        
+        /* Кнопки управления для мобильных */
+        .mobile-controls {
+            display: flex;
+            justify-content: space-between;
+            padding: 10px 15px;
+            background: #2c3e50;
+            border-top: 1px solid rgba(255,255,255,0.1);
+        }
+        
+        .mobile-btn {
+            background: #3498db;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 5px;
+            cursor: pointer;
+            font-size: 14px;
+            flex: 1;
+            margin: 0 5px;
+        }
+        
+        .tooltip {
+            position: fixed;
+            background: rgba(0,0,0,0.85);
+            color: white;
+            padding: 8px 12px;
+            border-radius: 4px;
+            font-size: 14px;
+            pointer-events: none;
+            z-index: 1000;
+            white-space: nowrap;
+            display: none;
+            max-width: 200px;
+            word-wrap: break-word;
+        }
+        
+        .tooltip.active {
+            display: block;
+        }
+        
+        /* Адаптивность */
+        @media (min-width: 768px) {
+            .app-container {
+                flex-direction: row;
+                height: 80vh;
+            }
+            
+            .sidebar {
+                display: block;
+                max-height: none;
+                width: 280px;
+            }
+            
+            .mobile-controls {
+                display: none;
+            }
+            
+            .info-panel {
+                position: absolute;
+                width: 350px;
+                max-height: none;
+                bottom: 30px;
+                right: 30px;
+                left: auto;
+                border-radius: 10px;
+                animation: slideIn 0.3s ease;
+            }
+            
+            @keyframes slideIn {
+                from { transform: translateY(20px); opacity: 0; }
+                to { transform: translateY(0); opacity: 1; }
+            }
+            
+            h1 {
+                font-size: 2rem;
+            }
+            
+            .room-label {
+                font-size: 14px;
+            }
+        }
+        
+        @media (max-width: 480px) {
+            .room {
+                min-width: 70px;
+                min-height: 50px;
+            }
+            
+            .room-label {
+                font-size: 10px;
+                padding: 2px;
+            }
+            
+            .container {
+                padding: 10px;
+            }
+        }
+        
+        /* Инструкция для пользователя */
+        .hint {
+            text-align: center;
+            color: #7f8c8d;
+            font-size: 14px;
+            margin-top: 10px;
+            padding: 10px;
+            background: rgba(236, 240, 241, 0.5);
+            border-radius: 5px;
+        }
+        
+        /* Оверлей для закрытия инфопанели */
+        .overlay {
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background: rgba(0,0,0,0.5);
+            z-index: 99;
+            display: none;
+        }
+        
+        .overlay.active {
+            display: block;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <header>
+            <h1>Интерактивная карта учебного корпуса</h1>
+            <p>Корпус №3, 2 этаж. Нажмите на аудиторию для получения информации</p>
+        </header>
+        
+        <div class="app-container">
+            <!-- Боковая панель -->
+            <div class="sidebar" id="sidebar">
+                <div class="search-box">
+                    <input type="text" class="search-input" placeholder="Поиск аудитории..." id="searchInput">
+                    <p style="font-size: 14px; opacity: 0.8;">Найдено: <span id="roomCount">8</span> аудиторий</p>
+                </div>
+                
+                <h3 style="margin-bottom: 15px; font-size: 16px;">Аудитории этажа</h3>
+                <ul class="rooms-list" id="roomsList">
+                    <!-- Список будет заполнен через JavaScript -->
+                </ul>
+            </div>
+            
+            <!-- Область с картой -->
+            <div class="map-area">
+                <div class="floor-plan" id="floorPlan">
+                    <!-- Комнаты будут созданы через JavaScript -->
+                    <div class="tooltip" id="tooltip"></div>
+                </div>
+                
+                <div class="hint">
+                    📱 <strong>На телефоне:</strong> Нажимайте на кабинеты. Для списка аудиторий нажмите кнопку "Список" ниже.
+                </div>
+            </div>
+            
+            <!-- Информационная панель -->
+            <div class="info-panel" id="infoPanel">
+                <div class="info-header">
+                    <h3 id="infoTitle">Аудитория 201</h3>
+                    <button class="close-btn" id="closeInfo">&times;</button>
+                </div>
+                
+                <div class="room-photo" id="roomPhoto">
+                    <div style="text-align: center;">
+                        <div style="font-size: 40px; margin-bottom: 10px;">🏫</div>
+                        <div>Изображение аудитории</div>
+                    </div>
+                </div>
+                
+                <div class="info-details">
+                    <h4>Информация</h4>
+                    <div class="detail-row">
+                        <span class="detail-label">Номер:</span>
+                        <span id="infoNumber">201</span>
+                    </div>
+                    <div class="detail-row">
+                        <span class="detail-label">Назначение:</span>
+                        <span id="infoPurpose">Лекционная аудитория</span>
+                    </div>
+                    <div class="detail-row">
+                        <span class="detail-label">Ответственный:</span>
+                        <span id="infoPerson">Иванова А.П.</span>
+                    </div>
+                    <div class="detail-row">
+                        <span class="detail-label">Вместимость:</span>
+                        <span id="infoCapacity">50 человек</span>
+                    </div>
+                    <div class="detail-row">
+                        <span class="detail-label">Оборудование:</span>
+                        <span id="infoEquipment">Проектор, компьютеры, маркерная доска</span>
+                    </div>
+                </div>
+            </div>
+            
+            <!-- Оверлей для закрытия инфопанели -->
+            <div class="overlay" id="overlay"></div>
+        </div>
+        
+        <!-- Кнопки управления для мобильных -->
+        <div class="mobile-controls">
+            <button class="mobile-btn" id="toggleList">📋 Список аудиторий</button>
+            <button class="mobile-btn" id="resetView">🗺️ Показать все</button>
+        </div>
+    </div>
+
+    <script>
+        // Данные об аудиториях - УВЕЛИЧЕНЫ для мобильных
+        const roomsData = [
+            { 
+                id: 201, 
+                name: "201", 
+                type: "lecture", 
+                x: 30, y: 50, 
+                width: 120, height: 90,
+                purpose: "Лекционная аудитория",
+                responsible: "Иванова А.П.",
+                capacity: "50 человек",
+                equipment: "Проектор, компьютеры, маркерная доска",
+                color: "#3498db"
+            },
+            { 
+                id: 202, 
+                name: "202", 
+                type: "computer", 
+                x: 180, y: 50, 
+                width: 120, height: 90,
+                purpose: "Компьютерный класс",
+                responsible: "Петров С.И.",
+                capacity: "25 рабочих мест",
+                equipment: "25 компьютеров, проектор, интерактивная доска",
+                color: "#2ecc71"
+            },
+            { 
+                id: 203, 
+                name: "203", 
+                type: "lab", 
+                x: 330, y: 50, 
+                width: 120, height: 90,
+                purpose: "Лаборатория",
+                responsible: "Сидорова Е.В.",
+                capacity: "20 человек",
+                equipment: "Лабораторное оборудование, компьютеры",
+                color: "#e74c3c"
+            },
+            { 
+                id: 204, 
+                name: "204", 
+                type: "teacher", 
+                x: 480, y: 50, 
+                width: 100, height: 90,
+                purpose: "Кабинет преподавателей",
+                responsible: "Смирнов О.К.",
+                capacity: "10 рабочих мест",
+                equipment: "Компьютеры, принтер, сканер",
+                color: "#f39c12"
+            },
+            { 
+                id: 205, 
+                name: "205", 
+                type: "lecture", 
+                x: 30, y: 200, 
+                width: 120, height: 90,
+                purpose: "Лекционная аудитория",
+                responsible: "Козлова М.П.",
+                capacity: "40 человек",
+                equipment: "Проектор, маркерная доска",
+                color: "#3498db"
+            },
+            { 
+                id: 206, 
+                name: "206", 
+                type: "conference", 
+                x: 180, y: 200, 
+                width: 120, height: 90,
+                purpose: "Конференц-зал",
+                responsible: "Николаев В.Г.",
+                capacity: "30 человек",
+                equipment: "Видеоконференцсвязь, проектор, микрофоны",
+                color: "#9b59b6"
+            },
+            { 
+                id: 207, 
+                name: "207", 
+                type: "lab", 
+                x: 330, y: 200, 
+                width: 120, height: 90,
+                purpose: "Специализированная лаборатория",
+                responsible: "Федоров Д.А.",
+                capacity: "15 рабочих мест",
+                equipment: "Специальное оборудование, ПК",
+                color: "#e74c3c"
+            },
+            { 
+                id: 208, 
+                name: "208", 
+                type: "office", 
+                x: 480, y: 200, 
+                width: 100, height: 90,
+                purpose: "Методический кабинет",
+                responsible: "Захарова Л.Н.",
+                capacity: "5 человек",
+                equipment: "Библиотека, компьютеры",
+                color: "#1abc9c"
+            }
+        ];
+        
+        // Текущая активная аудитория
+        let activeRoom = null;
+        
+        // Инициализация
+        document.addEventListener('DOMContentLoaded', function() {
+            const floorPlan = document.getElementById('floorPlan');
+            const roomsList = document.getElementById('roomsList');
+            const searchInput = document.getElementById('searchInput');
+            const tooltip = document.getElementById('tooltip');
+            const toggleListBtn = document.getElementById('toggleList');
+            const resetViewBtn = document.getElementById('resetView');
+            const sidebar = document.getElementById('sidebar');
+            const overlay = document.getElementById('overlay');
+            
+            // Адаптивный размер карты
+            function adjustMapSize() {
+                const isMobile = window.innerWidth < 768;
+                const floorPlan = document.getElementById('floorPlan');
+                
+                if (isMobile) {
+                    floorPlan.style.minHeight = '400px';
+                    // Увеличиваем размер карты для прокрутки
+                    floorPlan.style.width = '600px';
+                    floorPlan.style.height = '500px';
+                } else {
+                    floorPlan.style.minHeight = '500px';
+                    floorPlan.style.width = '100%';
+                    floorPlan.style.height = 'auto';
+                }
+            }
+            
+            // Вызываем при загрузке и изменении размера
+            adjustMapSize();
+            window.addEventListener('resize', adjustMapSize);
+            
+            // Создание комнат на плане
+            roomsData.forEach(room => {
+                // Создаем элемент комнаты
+                const roomElement = document.createElement('div');
+                roomElement.className = 'room';
+                roomElement.dataset.id = room.id;
+                roomElement.style.left = room.x + 'px';
+                roomElement.style.top = room.y + 'px';
+                roomElement.style.width = room.width + 'px';
+                roomElement.style.height = room.height + 'px';
+                roomElement.style.borderColor = room.color;
+                roomElement.style.fontSize = window.innerWidth < 768 ? '12px' : '14px';
+                
+                // Добавляем номер аудитории
+                const label = document.createElement('div');
+                label.className = 'room-label';
+                label.textContent = room.name;
+                roomElement.appendChild(label);
+                
+                // Обработчики событий для комнаты
+                roomElement.addEventListener('mouseenter', function(e) {
+                    if (window.innerWidth >= 768) { // Только на десктопе
+                        tooltip.textContent = `${room.name}: ${room.purpose}`;
+                        tooltip.style.left = (e.pageX + 10) + 'px';
+                        tooltip.style.top = (e.pageY - 10) + 'px';
+                        tooltip.classList.add('active');
+                    }
+                });
+                
+                roomElement.addEventListener('mousemove', function(e) {
+                    if (window.innerWidth >= 768) {
+                        tooltip.style.left = (e.pageX + 10) + 'px';
+                        tooltip.style.top = (e.pageY - 10) + 'px';
+                    }
+                });
+                
+                roomElement.addEventListener('mouseleave', function() {
+                    tooltip.classList.remove('active');
+                });
+                
+                // Клик/тап на комнату
+                roomElement.addEventListener('click', function(e) {
+                    e.stopPropagation();
+                    selectRoom(room.id);
+                });
+                
+                // Для тач-устройств
+                roomElement.addEventListener('touchstart', function(e) {
+                    e.preventDefault();
+                    this.style.transform = 'scale(1.05)';
+                }, { passive: false });
+                
+                roomElement.addEventListener('touchend', function(e) {
+                    e.preventDefault();
+                    this.style.transform = '';
+                    selectRoom(room.id);
+                }, { passive: false });
+                
+                floorPlan.appendChild(roomElement);
+                
+                // Добавляем в список
+                const listItem = document.createElement('li');
+                listItem.className = 'room-item';
+                listItem.dataset.id = room.id;
+                listItem.textContent = `${room.name} - ${room.purpose}`;
+                listItem.addEventListener('click', function() {
+                    selectRoom(room.id);
+                    if (window.innerWidth < 768) {
+                        sidebar.classList.remove('active');
+                    }
+                });
+                roomsList.appendChild(listItem);
+            });
+            
+            // Поиск аудиторий
+            searchInput.addEventListener('input', function() {
+                const searchTerm = this.value.toLowerCase();
+                const roomItems = document.querySelectorAll('.room-item');
+                const roomElements = document.querySelectorAll('.room');
+                
+                let visibleCount = 0;
+                
+                roomItems.forEach((item, index) => {
+                    const room = roomsData[index];
+                    const isVisible = room.name.toLowerCase().includes(searchTerm) || 
+                                     room.purpose.toLowerCase().includes(searchTerm) ||
+                                     room.responsible.toLowerCase().includes(searchTerm);
+                    
+                    item.style.display = isVisible ? 'block' : 'none';
+                    roomElements[index].style.opacity = isVisible ? '1' : '0.2';
+                    roomElements[index].style.pointerEvents = isVisible ? 'auto' : 'none';
+                    
+                    if (isVisible) visibleCount++;
+                });
+                
+                document.getElementById('roomCount').textContent = visibleCount;
+            });
+            
+            // Закрытие информационной панели
+            document.getElementById('closeInfo').addEventListener('click', function() {
+                closeInfoPanel();
+            });
+            
+            // Закрытие по клику на оверлей
+            overlay.addEventListener('click', closeInfoPanel);
+            
+            // Кнопка показа/скрытия списка (мобильная)
+            toggleListBtn.addEventListener('click', function() {
+                sidebar.classList.toggle('active');
+            });
+            
+            // Кнопка сброса вида
+            resetViewBtn.addEventListener('click', function() {
+                searchInput.value = '';
+                closeInfoPanel();
+                if (activeRoom) {
+                    document.querySelector(`.room[data-id="${activeRoom}"]`).classList.remove('active');
+                    document.querySelector(`.room-item[data-id="${activeRoom}"]`).classList.remove('active');
+                    activeRoom = null;
+                }
+                
+                // Показать все комнаты
+                document.querySelectorAll('.room').forEach(room => {
+                    room.style.opacity = '1';
+                    room.style.pointerEvents = 'auto';
+                });
+                
+                document.querySelectorAll('.room-item').forEach(item => {
+                    item.style.display = 'block';
+                });
+                
+                document.getElementById('roomCount').textContent = roomsData.length;
+                
+                // На мобильных скрыть список
+                if (window.innerWidth < 768) {
+                    sidebar.classList.remove('active');
+                }
+            });
+            
+            // Закрытие списка при клике вне его (на мобильных)
+            document.addEventListener('click', function(e) {
+                if (window.innerWidth < 768 && 
+                    !sidebar.contains(e.target) && 
+                    !toggleListBtn.contains(e.target) &&
+                    sidebar.classList.contains('active')) {
+                    sidebar.classList.remove('active');
+                }
+            });
+        });
+        
+        // Функция выбора аудитории
+        function selectRoom(roomId) {
+            const room = roomsData.find(r => r.id === roomId);
+            if (!room) return;
+            
+            // Снимаем выделение с предыдущей аудитории
+            if (activeRoom) {
+                document.querySelector(`.room[data-id="${activeRoom}"]`).classList.remove('active');
+                document.querySelector(`.room-item[data-id="${activeRoom}"]`).classList.remove('active');
+            }
+            
+            // Устанавливаем новую активную аудиторию
+            activeRoom = roomId;
+            
+            // Выделяем на плане и в списке
+            const roomElement = document.querySelector(`.room[data-id="${roomId}"]`);
+            const listItem = document.querySelector(`.room-item[data-id="${roomId}"]`);
+            
+            if (roomElement) roomElement.classList.add('active');
+            if (listItem) listItem.classList.add('active');
+            
+            // Прокручиваем к выбранной комнате (на мобильных)
+            if (roomElement && window.innerWidth < 768) {
+                const floorPlan = document.getElementById('floorPlan');
+                const roomRect = roomElement.getBoundingClientRect();
+                const floorRect = floorPlan.getBoundingClientRect();
+                
+                floorPlan.scrollLeft = roomElement.offsetLeft - floorPlan.clientWidth / 2 + roomElement.clientWidth / 2;
+                floorPlan.scrollTop = roomElement.offsetTop - floorPlan.clientHeight / 2 + roomElement.clientHeight / 2;
+            }
+            
+            // Заполняем информационную панель
+            document.getElementById('infoTitle').textContent = `Аудитория ${room.name}`;
+            document.getElementById('infoNumber').textContent = room.name;
+            document.getElementById('infoPurpose').textContent = room.purpose;
+            document.getElementById('infoPerson').textContent = room.responsible;
+            document.getElementById('infoCapacity').textContent = room.capacity;
+            document.getElementById('infoEquipment').textContent = room.equipment;
+            
+            // Устанавливаем цвет для фото
+            document.getElementById('roomPhoto').style.backgroundColor = room.color;
+            document.getElementById('roomPhoto').innerHTML = `
+                <div style="text-align: center; width: 100%;">
+                    <div style="font-size: 32px; margin-bottom: 10px;">${getRoomIcon(room.type)}</div>
+                    <div style="font-size: 24px; margin-bottom: 10px; font-weight: bold;">${room.name}</div>
+                    <div>${room.purpose}</div>
+                </div>
+            `;
+            
+            // Показываем информационную панель
+            document.getElementById('infoPanel').classList.add('active');
+            document.getElementById('overlay').classList.add('active');
+            
+            // Прокручиваем к выбранному элементу в списке
+            if (listItem) {
+                listItem.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+            }
+        }
+        
+        // Функция закрытия информационной панели
+        function closeInfoPanel() {
+            document.getElementById('infoPanel').classList.remove('active');
+            document.getElementById('overlay').classList.remove('active');
+            if (activeRoom) {
+                document.querySelector(`.room[data-id="${activeRoom}"]`).classList.remove('active');
+                document.querySelector(`.room-item[data-id="${activeRoom}"]`).classList.remove('active');
+                activeRoom = null;
+            }
+        }
+        
+        // Функция получения иконки для типа комнаты
+        function getRoomIcon(type) {
+            const icons = {
+                'lecture': '🏫',
+                'computer': '💻',
+                'lab': '🔬',
+                'teacher': '👨‍🏫',
+                'conference': '📊',
+                'office': '📚'
+            };
+            return icons[type] || '🏢';
+        }
+    </script>
+</body>
+</html>
